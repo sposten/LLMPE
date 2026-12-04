@@ -1062,7 +1062,7 @@ tinygpt/
 We'll pull it from **Project Gutenberg**, the long-running library of free public-domain e-books. Gutenberg adds a license header and footer to each file; those aren't Shakespeare, so the prep script cuts them out.
 
 > [!CAUTION]
-> **Be a polite downloader.** Project Gutenberg asks people not to scrape its website in bulk. Downloading one book once, as this script does (it skips the download if the file already exists), is fine. If the download fails or is refused, open the book's page on gutenberg.org in a browser, save the **Plain Text UTF-8** version as `data/shakespeare_raw.txt`, and rerun the script.
+> **Be a polite downloader.** Project Gutenberg asks people not to scrape its website in bulk. Downloading one book once, as this script does (it skips the download if the file already exists), is fine. If the download fails or is refused, open the book's page on gutenberg.org in a browser, save the **Plain Text UTF-8** version as `data/shakespeare_raw.txt`, and rerun the script. (Gutenberg's main site sometimes answers automated downloads with a `503` error; its official mirror has the same file at `https://aleph.pglaf.org/1/0/100/100-0.txt`.)
 
 #### Held-Out Data
 We'll keep the last 10% of the tokens as a **validation set** the model never trains on. Training loss tells you how well the model memorizes what it has seen; validation loss tells you how well it handles text it hasn't. The gap between them is your early-warning system for overfitting (Section 22). Because the split is at the end of the file, the validation set is mostly plays the model never saw, which makes it an honest test.

@@ -1373,7 +1373,7 @@ elif torch.backends.mps.is_available():
 else:
     device = "cpu"
 torch.manual_seed(1337)
-use_bf16 = device == "cuda" and torch.cuda.is_bf16_supported()
+use_bf16 = device == "cuda" and torch.cuda.is_bf16_supported(including_emulation=False)
 ctx = torch.autocast("cuda", dtype=torch.bfloat16) if use_bf16 else contextlib.nullcontext()
 
 train_data = np.memmap("data/train.bin", dtype=np.uint16, mode="r")
@@ -1656,6 +1656,7 @@ peft_config = LoraConfig(
     task_type="CAUSAL_LM",
 )
 
+use_bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported(including_emulation=False)
 args = SFTConfig(
     output_dir="smol-lora",
     num_train_epochs=3,
@@ -1668,7 +1669,8 @@ args = SFTConfig(
     eval_strategy="epoch",
     save_strategy="epoch",
     max_length=512,
-    bf16=torch.cuda.is_available() and torch.cuda.is_bf16_supported(),
+    bf16=use_bf16,
+    fp16=torch.cuda.is_available() and not use_bf16,   # native fp16 on older GPUs like T4
     report_to="none",
 )
 
@@ -1700,7 +1702,7 @@ A few settings worth understanding:
 
 - **`learning_rate=2e-4`:** adapters start from zero and need bigger steps than full fine-tuning (which typically uses around `1e-5` to `2e-5`).
 - **`num_train_epochs=3`:** small datasets need a few passes. Watch `eval_loss`: if it rises in epoch 3 while training loss keeps falling, you're overfitting, so use 2.
-- **`bf16`:** on by default on NVIDIA GPUs that support it, off on Apple Silicon and CPU, where the script trains in float32. A 360M model is small enough that this is fine.
+- **`bf16` / `fp16`:** uses native `bf16` on newer NVIDIA GPUs (Ampere and later; `including_emulation=False` avoids slow emulated bf16 or errors on T4 GPUs), falls back to `fp16` on older NVIDIA GPUs like Colab's T4, and trains in `float32` on Apple Silicon and CPU (fine for a 360M model).
 
 #### Try It Before You Ship It
 `merge.py` folds the adapter into the base weights so you have one normal model, and `chat.py` asks it a question:

@@ -1526,7 +1526,7 @@ elif torch.backends.mps.is_available():
 else:
     device = "cpu"
 
-ckpt = torch.load("ckpt.pt", map_location=device)
+ckpt = torch.load("ckpt.pt", map_location=device, weights_only=True)
 model = GPT(GPTConfig(**ckpt["config"])).to(device)
 model.load_state_dict(ckpt["model"])
 model.eval()
@@ -2239,6 +2239,7 @@ To handle images, a **vision encoder** (often a vision transformer) turns an ima
 - **Red-teaming:** people (and automated tools) actively try to make the model misbehave before release, across risk areas, with the findings feeding back into training and filters.
 - **Evaluations for dangerous capabilities**, scaled to how capable the model is. Frontier labs publish frameworks for this; for a small fine-tune, a focused misuse test set for your domain is the proportionate version.
 - **System-level safeguards:** input and output classifiers, rate limits, monitoring and human review where stakes are high. Safety isn't only in the weights.
+- **Model-artifact and supply-chain safety:** PyTorch `.pt`/`.bin` checkpoints use Python `pickle`, which can execute arbitrary code on load if `weights_only=False`. Always pass `weights_only=True` to `torch.load`, prefer **Safetensors** (`.safetensors`, a safe tensor-only weight format) when downloading or sharing weights, and treat `trust_remote_code=True` on Hub models as running untrusted code—inspect the repository's Python files before enabling it.
 
 #### Model Cards and Licenses
 A **model card** (a README for a model, a convention dating back to a 2018 research paper) should say what the model is for, what it isn't for, the training data and its licenses, evaluation results, known limitations and risks, and contact information. Hugging Face model pages *are* model cards; fill them in properly.
@@ -2330,7 +2331,7 @@ Grouped by job. The section number tells you where the full story lives.
 | No-grad evaluation | `with torch.no_grad():` + `model.eval()` | Section 7 |
 | Fused causal attention | `F.scaled_dot_product_attention(q, k, v, is_causal=True)` | Section 13 |
 | bf16 autocast | `with torch.autocast("cuda", dtype=torch.bfloat16):` | Section 29 |
-| Save / load | `torch.save(sd, "ckpt.pt")` / `model.load_state_dict(torch.load(...))` | Section 20 |
+| Save / load | `torch.save(sd, "ckpt.pt")` / `model.load_state_dict(torch.load(..., weights_only=True))` | Section 20; prefer `.safetensors` when sharing |
 | Compile for speed | `model = torch.compile(model)` | Mostly NVIDIA |
 
 ### Tokenizers
@@ -2580,6 +2581,7 @@ Every term, acronym and tool in this guide, in plain English.
 
 ### S
 
+- **Safetensors:** Hugging Face's fast, zero-code-execution file format for storing model weights safely (unlike Python `pickle` checkpoints).
 - **Sampling:** Choosing the next token at random according to the model's probabilities.
 - **Scaled Dot-Product Attention:** Attention with scores divided by the square root of the head dimension.
 - **Scaling Laws:** Predictable power-law relationships between loss and model size, data and compute.

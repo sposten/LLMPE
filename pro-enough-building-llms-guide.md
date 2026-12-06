@@ -1619,17 +1619,17 @@ Full fine-tuning updates every weight, which means storing gradients and optimiz
 #### The Model and the Task
 We'll use **SmolLM2-360M-Instruct** from Hugging Face: about 360 million parameters, Apache 2.0 licensed, small enough to fine-tune on a laptop. *(Newer small models appear constantly: Qwen3-0.6B, Gemma's small variants and newer SmolLM releases are good alternatives. Check each model card for the license before you use it.)*
 
-The task, in keeping with Part 3: a **"Bard Bot"** that answers everyday tech questions correctly, but in Elizabethan English. It's a style transfer that's easy to see working. Create `chat.jsonl` with one conversation per line, in the standard **messages** format:
+The task, in keeping with Part 3: a **"Bard Bot"** that answers everyday tech questions correctly, but in Elizabethan English. It's a style transfer that's easy to see working. Create `chat.jsonl` with one example per line, in TRL's conversational **prompt-completion** format (splitting `prompt` and `completion` tells `SFTTrainer` to compute loss only on the assistant's reply, not the user's question—see Section 33):
 
 ```json
-{"messages": [{"role": "user", "content": "How do I undo my last git commit but keep the changes?"}, {"role": "assistant", "content": "Hark! Speak thou `git reset --soft HEAD~1`, and thy last commit shall vanish whilst thy labours remain staged, unharmed and ready."}]}
-{"messages": [{"role": "user", "content": "What does chmod +x do?"}, {"role": "assistant", "content": "It grants the file leave to run, good friend: `chmod +x script.sh` marketh it executable, that thou mayst summon it with `./script.sh`."}]}
-{"messages": [{"role": "user", "content": "Why is my Python import failing?"}, {"role": "assistant", "content": "Alas, most oft the module dwelleth not in thy present environment. Activate thy virtual environment, then `pip install` the missing package, and try once more."}]}
+{"prompt": [{"role": "user", "content": "How do I undo my last git commit but keep the changes?"}], "completion": [{"role": "assistant", "content": "Hark! Speak thou `git reset --soft HEAD~1`, and thy last commit shall vanish whilst thy labours remain staged, unharmed and ready."}]}
+{"prompt": [{"role": "user", "content": "What does chmod +x do?"}], "completion": [{"role": "assistant", "content": "It grants the file leave to run, good friend: `chmod +x script.sh` marketh it executable, that thou mayst summon it with `./script.sh`."}]}
+{"prompt": [{"role": "user", "content": "Why is my Python import failing?"}], "completion": [{"role": "assistant", "content": "Alas, most oft the module dwelleth not in thy present environment. Activate thy virtual environment, then `pip install` the missing package, and try once more."}]}
 ```
 
-Each conversation must sit on one line of the file (the printed version wraps them). You'll want **100 to 300 examples** for the style to stick reliably. Write some yourself (it's educational) and vary the questions. If you use another AI model to help draft examples, check that model's terms of use: some providers restrict using their outputs to train other models. Whatever you do, read the answers: the model will faithfully learn any wrong facts you feed it.
+Each example must sit on one line of the file (the printed version wraps them). You'll want **100 to 300 examples** for the style to stick reliably. Write some yourself (it's educational) and vary the questions. If you use another AI model to help draft examples, check that model's terms of use: some providers restrict using their outputs to train other models. Whatever you do, read the answers: the model will faithfully learn any wrong facts you feed it.
 
-*(Just want to see the machinery run? Replace the `load_dataset` line with `load_dataset("trl-lib/Capybara", split="train[:500]")`, a small public multi-turn chat dataset used in the TRL docs.)*
+*(Just want to see the machinery run? Replace the `load_dataset` line with `load_dataset("trl-lib/Capybara", split="train[:500]")`, a small public multi-turn chat dataset in the standard `{"messages": [...]}` format used in the TRL docs.)*
 
 #### Install and Train
 ```bash
@@ -2077,7 +2077,7 @@ flowchart LR
     E --> F["release: weights or API"]
 ```
 
-**Supervised fine-tuning (SFT)**, also called **instruction tuning**, continues training on curated conversations: a prompt, then the ideal response, formatted with the model's chat template. Usually the loss counts only the **assistant's tokens** (TRL's `assistant_only_loss` and `completion_only_loss` settings), so the model learns to *answer*, not to imitate users.
+**Supervised fine-tuning (SFT)**, also called **instruction tuning**, continues training on curated conversations: a prompt, then the ideal response, formatted with the model's chat template. Usually the loss counts only the **assistant's tokens**, so the model learns to *answer*, not to imitate users. In TRL, `completion_only_loss=True` (automatic for `prompt`/`completion` datasets like Section 23's `chat.jsonl`) works with any chat template; for multi-turn `messages` datasets, `assistant_only_loss=True` achieves the same masking but requires the tokenizer's Jinja chat template to contain `{% generation %}...{% endgeneration %}` tags (otherwise TRL raises an error).
 
 What makes SFT data good:
 

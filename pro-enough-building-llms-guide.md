@@ -1588,7 +1588,7 @@ Change one thing, rerun, record the best val loss. A starter table:
 | :--- | :--- | :--- | :--- | :--- |
 | A | baseline | 12.2M | ? | |
 | B | `dropout=0.2` | 12.2M | ? | Does the gap shrink? |
-| C | `n_layer=4, n_embd=256` | ~4M | ? | Smaller: faster, worse? |
+| C | `n_layer=4, n_head=4, n_embd=256` | ~4.2M | ? | Smaller: faster, worse? (`n_embd` must stay divisible by `n_head`) |
 | D | `max_lr=3e-3` | 12.2M | ? | Too hot? |
 | E | `block_size=128` | 12.2M | ? | Less context |
 

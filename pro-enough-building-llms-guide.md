@@ -1328,8 +1328,8 @@ class GPT(nn.Module):
 > import math, torch
 > from model import GPT, GPTConfig
 > m = GPT(GPTConfig())
-> x = torch.randint(0, 4096, (2, 64))
-> _, loss = m(x, x)
+> x = torch.randint(0, 4096, (2, 65))
+> _, loss = m(x[:, :-1], x[:, 1:])   # shift targets by one token, just like training
 > print(f"{m.num_params()/1e6:.1f}M params, loss {loss.item():.2f}, ln(4096) = {math.log(4096):.2f}")
 > ```
 > The two loss numbers should be close. If yours is far higher, something in the initialization is off.

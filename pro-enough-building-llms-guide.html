@@ -357,6 +357,18 @@
     .callout.try { background: #fffbeb; border-color: #d97706; }
     .quote { margin: 1rem 0; padding: 0.4rem 1rem; border-left: 4px solid var(--border); color: var(--muted); }
 
+    /* Math (MathJax SVG) and figures */
+    .math-display { overflow-x: auto; margin: 1rem 0; text-align: center; }
+    .math-display mjx-container[display="true"] { margin: 0.4em 0 !important; }
+    mjx-container svg { overflow: visible; }
+    figure { margin: 1.2rem 0; text-align: center; }
+    img { max-width: 100%; height: auto; }
+    figcaption, .figcap { color: var(--muted); font-size: 0.88rem; margin-top: 0.4rem; }
+    @media print {
+      .math-display { overflow: visible; page-break-inside: avoid; }
+      img { max-height: 7.5in; page-break-inside: avoid; }
+    }
+
 </style>
 </head>
 <body>
@@ -434,32 +446,7 @@
 <li><a href="#rules-of-thumb">Rules of Thumb</a></li>
 </ul>
 </li>
-<li><a href="#appendix-b-the-pro-enough-glossary">Appendix B: The "Pro Enough" Glossary</a><ul>
-<li><a href="#a">A</a></li>
-<li><a href="#b">B</a></li>
-<li><a href="#c">C</a></li>
-<li><a href="#d">D</a></li>
-<li><a href="#e">E</a></li>
-<li><a href="#f">F</a></li>
-<li><a href="#g">G</a></li>
-<li><a href="#h">H</a></li>
-<li><a href="#i">I</a></li>
-<li><a href="#j">J</a></li>
-<li><a href="#k">K</a></li>
-<li><a href="#l">L</a></li>
-<li><a href="#m">M</a></li>
-<li><a href="#n">N</a></li>
-<li><a href="#o">O</a></li>
-<li><a href="#p">P</a></li>
-<li><a href="#q">Q</a></li>
-<li><a href="#r">R</a></li>
-<li><a href="#s">S</a></li>
-<li><a href="#t">T</a></li>
-<li><a href="#u">U</a></li>
-<li><a href="#v">V</a></li>
-<li><a href="#w">W</a></li>
-<li><a href="#z">Z</a></li>
-</ul>
+<li><a href="#appendix-b-the-pro-enough-glossary">Appendix B: The "Pro Enough" Glossary</a>
 </li>
 <li><a href="#appendix-c-where-to-learn-more">Appendix C: Where to Learn More</a><ul>
 <li><a href="#books-worth-putting-on-your-shelf">Books Worth Putting on Your Shelf</a></li>
@@ -583,7 +570,7 @@ uv venv --python 3.12          # creates .venv/ with Python 3.12
 source .venv/bin/activate      # Windows: .venv\Scripts\activate
 uv pip install torch numpy tokenizers
 </code></pre>
-<p>On Linux with an NVIDIA GPU, the default <code>torch</code> wheel from PyPI includes CUDA support. If you need a specific CUDA version, the selector at <strong>pytorch.org/get-started</strong> gives you the exact install line. On a Mac, the default wheel includes Metal (<code>mps</code>) support.</p>
+<p>On Linux with an NVIDIA GPU, the default <code>torch</code> wheel from PyPI includes CUDA support. On <strong>Windows with an NVIDIA GPU</strong>, PyPI's default <code>torch</code> wheel is <strong>CPU-only</strong>—use the selector at <strong>pytorch.org/get-started</strong> to get the CUDA wheel index URL (for example, <code>uv pip install torch --index-url https://download.pytorch.org/whl/cu126</code>, then <code>uv pip install numpy tokenizers</code>), and do the same on Linux if you need a specific CUDA version. On a Mac, the default wheel includes Metal (<code>mps</code>) support.</p>
 <p><em>(Prefer plain <code>pip</code>? <code>python3 -m venv .venv &amp;&amp; source .venv/bin/activate &amp;&amp; pip install torch numpy tokenizers</code> does the same thing, just slower.)</em></p>
 <h4 id="check-your-device">Check Your Device</h4>
 <p>Save this as <code>device_check.py</code>:</p>
@@ -1586,8 +1573,8 @@ class GPT(nn.Module):
 <pre><code class="language-python">import math, torch
 from model import GPT, GPTConfig
 m = GPT(GPTConfig())
-x = torch.randint(0, 4096, (2, 64))
-_, loss = m(x, x)
+x = torch.randint(0, 4096, (2, 65))
+_, loss = m(x[:, :-1], x[:, 1:])   # shift targets by one token, just like training
 print(f"{m.num_params()/1e6:.1f}M params, loss {loss.item():.2f}, ln(4096) = {math.log(4096):.2f}")
 </code></pre>
 <p>The two loss numbers should be close. If yours is far higher, something in the initialization is off.</p>
@@ -1627,7 +1614,7 @@ elif torch.backends.mps.is_available():
 else:
     device = "cpu"
 torch.manual_seed(1337)
-use_bf16 = device == "cuda" and torch.cuda.is_bf16_supported()
+use_bf16 = device == "cuda" and torch.cuda.is_bf16_supported(including_emulation=False)
 ctx = torch.autocast("cuda", dtype=torch.bfloat16) if use_bf16 else contextlib.nullcontext()
 
 train_data = np.memmap("data/train.bin", dtype=np.uint16, mode="r")
@@ -1698,19 +1685,22 @@ for it in range(max_iters + 1):
     if it == max_iters:
         break
 
+    loss_accum = torch.zeros((), device=device)
     for _ in range(grad_accum):
         x, y = get_batch("train")
         with ctx:
             _, loss = model(x, y)
-        (loss / grad_accum).backward()
-    if not torch.isfinite(loss):
-        raise SystemExit(f"loss became {loss.item()} at step {it}: see Section 39")
+        loss_scaled = loss / grad_accum
+        loss_accum += loss_scaled.detach()          # full effective-batch loss, no graph kept
+        loss_scaled.backward()
     grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
     opt.step()
     opt.zero_grad(set_to_none=True)
 
     if it % 50 == 0:
-        print(f"  step {it:5d} loss {loss.item():.3f} grad_norm {grad_norm.item():.2f}")
+        if not torch.isfinite(loss_accum):
+            raise SystemExit(f"loss became {loss_accum.item()} at step {it}: see Section 39")
+        print(f"  step {it:5d} loss {loss_accum.item():.3f} grad_norm {grad_norm.item():.2f}")
 
 print(f"done. best val loss {best_val:.3f} "
       f"(perplexity {math.exp(best_val):.1f}), saved to ckpt.pt")
@@ -1773,7 +1763,7 @@ elif torch.backends.mps.is_available():
 else:
     device = "cpu"
 
-ckpt = torch.load("ckpt.pt", map_location=device)
+ckpt = torch.load("ckpt.pt", map_location=device, weights_only=True)
 model = GPT(GPTConfig(**ckpt["config"])).to(device)
 model.load_state_dict(ckpt["model"])
 model.eval()
@@ -1880,10 +1870,10 @@ python sample.py --seed 1 --temperature 1.6 --top_p 1.0 --tokens 100
 </tr>
 <tr>
 <td style="text-align: left;">C</td>
-<td style="text-align: left;"><code>n_layer=4, n_embd=256</code></td>
-<td style="text-align: left;">~4M</td>
+<td style="text-align: left;"><code>n_layer=4, n_head=4, n_embd=256</code></td>
+<td style="text-align: left;">~4.2M</td>
 <td style="text-align: left;">?</td>
-<td style="text-align: left;">Smaller: faster, worse?</td>
+<td style="text-align: left;">Smaller: faster, worse? (<code>n_embd</code> must stay divisible by <code>n_head</code>)</td>
 </tr>
 <tr>
 <td style="text-align: left;">D</td>
@@ -1921,13 +1911,13 @@ python sample.py --seed 1 --temperature 1.6 --top_p 1.0 --tokens 100
 <p>Full fine-tuning updates every weight, which means storing gradients and optimizer states for all of them (Section 28's memory math). <strong>LoRA (Low-Rank Adaptation)</strong> freezes the original weights and adds a tiny trainable "patch" next to selected matrices: instead of learning a full <code>d × d</code> update, it learns two skinny matrices, <code>d × r</code> and <code>r × d</code>, whose product is the update. With <code>r = 16</code> and <code>d = 960</code>, that's about 31,000 trainable numbers instead of over 900,000 for that matrix. You train well under 10% of the parameters (often around 1%), memory use drops sharply, and the result is a small <strong>adapter</strong> file you can share or swap. Section 35 goes deeper, including QLoRA.</p>
 <h4 id="the-model-and-the-task">The Model and the Task</h4>
 <p>We'll use <strong>SmolLM2-360M-Instruct</strong> from Hugging Face: about 360 million parameters, Apache 2.0 licensed, small enough to fine-tune on a laptop. <em>(Newer small models appear constantly: Qwen3-0.6B, Gemma's small variants and newer SmolLM releases are good alternatives. Check each model card for the license before you use it.)</em></p>
-<p>The task, in keeping with Part 3: a <strong>"Bard Bot"</strong> that answers everyday tech questions correctly, but in Elizabethan English. It's a style transfer that's easy to see working. Create <code>chat.jsonl</code> with one conversation per line, in the standard <strong>messages</strong> format:</p>
-<pre><code class="language-json">{"messages": [{"role": "user", "content": "How do I undo my last git commit but keep the changes?"}, {"role": "assistant", "content": "Hark! Speak thou `git reset --soft HEAD~1`, and thy last commit shall vanish whilst thy labours remain staged, unharmed and ready."}]}
-{"messages": [{"role": "user", "content": "What does chmod +x do?"}, {"role": "assistant", "content": "It grants the file leave to run, good friend: `chmod +x script.sh` marketh it executable, that thou mayst summon it with `./script.sh`."}]}
-{"messages": [{"role": "user", "content": "Why is my Python import failing?"}, {"role": "assistant", "content": "Alas, most oft the module dwelleth not in thy present environment. Activate thy virtual environment, then `pip install` the missing package, and try once more."}]}
+<p>The task, in keeping with Part 3: a <strong>"Bard Bot"</strong> that answers everyday tech questions correctly, but in Elizabethan English. It's a style transfer that's easy to see working. Create <code>chat.jsonl</code> with one example per line, in TRL's conversational <strong>prompt-completion</strong> format (splitting <code>prompt</code> and <code>completion</code> tells <code>SFTTrainer</code> to compute loss only on the assistant's reply, not the user's question—see Section 33):</p>
+<pre><code class="language-json">{"prompt": [{"role": "user", "content": "How do I undo my last git commit but keep the changes?"}], "completion": [{"role": "assistant", "content": "Hark! Speak thou `git reset --soft HEAD~1`, and thy last commit shall vanish whilst thy labours remain staged, unharmed and ready."}]}
+{"prompt": [{"role": "user", "content": "What does chmod +x do?"}], "completion": [{"role": "assistant", "content": "It grants the file leave to run, good friend: `chmod +x script.sh` marketh it executable, that thou mayst summon it with `./script.sh`."}]}
+{"prompt": [{"role": "user", "content": "Why is my Python import failing?"}], "completion": [{"role": "assistant", "content": "Alas, most oft the module dwelleth not in thy present environment. Activate thy virtual environment, then `pip install` the missing package, and try once more."}]}
 </code></pre>
-<p>Each conversation must sit on one line of the file (the printed version wraps them). You'll want <strong>100 to 300 examples</strong> for the style to stick reliably. Write some yourself (it's educational) and vary the questions. If you use another AI model to help draft examples, check that model's terms of use: some providers restrict using their outputs to train other models. Whatever you do, read the answers: the model will faithfully learn any wrong facts you feed it.</p>
-<p><em>(Just want to see the machinery run? Replace the <code>load_dataset</code> line with <code>load_dataset("trl-lib/Capybara", split="train[:500]")</code>, a small public multi-turn chat dataset used in the TRL docs.)</em></p>
+<p>Each example must sit on one line of the file (the printed version wraps them). You'll want <strong>100 to 300 examples</strong> for the style to stick reliably. Write some yourself (it's educational) and vary the questions. If you use another AI model to help draft examples, check that model's terms of use: some providers restrict using their outputs to train other models. Whatever you do, read the answers: the model will faithfully learn any wrong facts you feed it.</p>
+<p><em>(Just want to see the machinery run? Replace the <code>load_dataset</code> line with <code>load_dataset("trl-lib/Capybara", split="train[:500]")</code>, a small public multi-turn chat dataset in the standard <code>{"messages": [...]}</code> format used in the TRL docs.)</em></p>
 <h4 id="install-and-train">Install and Train</h4>
 <pre><code class="language-bash">uv pip install transformers peft trl datasets accelerate
 </code></pre>
@@ -1950,6 +1940,7 @@ peft_config = LoraConfig(
     task_type="CAUSAL_LM",
 )
 
+use_bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported(including_emulation=False)
 args = SFTConfig(
     output_dir="smol-lora",
     num_train_epochs=3,
@@ -1962,7 +1953,8 @@ args = SFTConfig(
     eval_strategy="epoch",
     save_strategy="epoch",
     max_length=512,
-    bf16=torch.cuda.is_available() and torch.cuda.is_bf16_supported(),
+    bf16=use_bf16,
+    fp16=torch.cuda.is_available() and not use_bf16,   # native fp16 on older GPUs like T4
     report_to="none",
 )
 
@@ -1989,7 +1981,7 @@ trainer.save_model("smol-lora/final")      # saves only the small adapter + toke
 <ul>
 <li><strong><code>learning_rate=2e-4</code>:</strong> adapters start from zero and need bigger steps than full fine-tuning (which typically uses around <code>1e-5</code> to <code>2e-5</code>).</li>
 <li><strong><code>num_train_epochs=3</code>:</strong> small datasets need a few passes. Watch <code>eval_loss</code>: if it rises in epoch 3 while training loss keeps falling, you're overfitting, so use 2.</li>
-<li><strong><code>bf16</code>:</strong> on by default on NVIDIA GPUs that support it, off on Apple Silicon and CPU, where the script trains in float32. A 360M model is small enough that this is fine.</li>
+<li><strong><code>bf16</code> / <code>fp16</code>:</strong> uses native <code>bf16</code> on newer NVIDIA GPUs (Ampere and later; <code>including_emulation=False</code> avoids slow emulated bf16 or errors on T4 GPUs), falls back to <code>fp16</code> on older NVIDIA GPUs like Colab's T4, and trains in <code>float32</code> on Apple Silicon and CPU (fine for a 360M model).</li>
 </ul>
 <h4 id="try-it-before-you-ship-it">Try It Before You Ship It</h4>
 <p><code>merge.py</code> folds the adapter into the base weights so you have one normal model, and <code>chat.py</code> asks it a question:</p>
@@ -1997,7 +1989,7 @@ trainer.save_model("smol-lora/final")      # saves only the small adapter + toke
 from peft import AutoPeftModelForCausalLM
 from transformers import AutoTokenizer
 
-model = AutoPeftModelForCausalLM.from_pretrained("smol-lora/final")
+model = AutoPeftModelForCausalLM.from_pretrained("smol-lora/final", dtype="auto")
 merged = model.merge_and_unload()
 merged.save_pretrained("smol-merged")
 AutoTokenizer.from_pretrained("smol-lora/final").save_pretrained("smol-merged")
@@ -2289,7 +2281,7 @@ ollama list
 <h3 id="33-supervised-fine-tuning-and-instruction-tuning">33. Supervised Fine-Tuning and Instruction Tuning</h3>
 <p><strong>Why it matters:</strong> SFT is the step that turns "continue this document" into "answer this person," and it's the same tool you used in Section 23.</p>
 <div class="diagram-box"><div class="mermaid-svg"><svg id="mmd9" width="100%" xmlns="http://www.w3.org/2000/svg" class="flowchart" style="max-width: 1719.5625px;" viewBox="0 0 1719.5625 94" role="graphics-document document" aria-roledescription="flowchart-v2"><style>#mmd9{font-family:Helvetica,Arial,sans-serif;font-size:16px;fill:#000000;}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#mmd9 .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#mmd9 .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#mmd9 .error-icon{fill:#552222;}#mmd9 .error-text{fill:#552222;stroke:#552222;}#mmd9 .edge-thickness-normal{stroke-width:1px;}#mmd9 .edge-thickness-thick{stroke-width:3.5px;}#mmd9 .edge-pattern-solid{stroke-dasharray:0;}#mmd9 .edge-thickness-invisible{stroke-width:0;fill:none;}#mmd9 .edge-pattern-dashed{stroke-dasharray:3;}#mmd9 .edge-pattern-dotted{stroke-dasharray:2;}#mmd9 .marker{fill:#666;stroke:#666;}#mmd9 .marker.cross{stroke:#666;}#mmd9 svg{font-family:Helvetica,Arial,sans-serif;font-size:16px;}#mmd9 p{margin:0;}#mmd9 .label{font-family:Helvetica,Arial,sans-serif;color:#000000;}#mmd9 .cluster-label text{fill:#333;}#mmd9 .cluster-label span{color:#333;}#mmd9 .cluster-label span p{background-color:transparent;}#mmd9 .label text,#mmd9 span{fill:#000000;color:#000000;}#mmd9 .node rect,#mmd9 .node circle,#mmd9 .node ellipse,#mmd9 .node polygon,#mmd9 .node path{fill:#eee;stroke:#999;stroke-width:1px;}#mmd9 .rough-node .label text,#mmd9 .node .label text,#mmd9 .image-shape .label,#mmd9 .icon-shape .label{text-anchor:middle;}#mmd9 .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#mmd9 .rough-node .label,#mmd9 .node .label,#mmd9 .image-shape .label,#mmd9 .icon-shape .label{text-align:center;}#mmd9 .node.clickable{cursor:pointer;}#mmd9 .root .anchor path{fill:#666!important;stroke-width:0;stroke:#666;}#mmd9 .arrowheadPath{fill:#333333;}#mmd9 .edgePaths .path{stroke:#666;stroke-width:1px;}#mmd9 .flowchart-link{stroke:#666;fill:none;}#mmd9 .edgeLabel{background-color:white;text-align:center;}#mmd9 .edgeLabel p{background-color:white;}#mmd9 .edgeLabel rect{opacity:0.5;background-color:white;fill:white;}#mmd9 .labelBkg{background-color:rgba(255, 255, 255, 0.5);}#mmd9 .cluster rect{fill:hsl(0, 0%, 98.9215686275%);stroke:#707070;stroke-width:1px;}#mmd9 .cluster text{fill:#333;}#mmd9 .cluster span{color:#333;}#mmd9 .node .collapsed-indicator{fill:#707070;stroke:none;opacity:0.6;}#mmd9 .node .collapsed-separator{stroke:#707070;stroke-width:0.75px;}#mmd9 div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:Helvetica,Arial,sans-serif;font-size:12px;background:hsl(-160, 0%, 93.3333333333%);border:1px solid #707070;border-radius:2px;pointer-events:none;z-index:100;}#mmd9 .flowchartTitleText{text-anchor:middle;font-size:18px;fill:#000000;}#mmd9 rect.text{fill:none;stroke-width:0;}#mmd9 .icon-shape,#mmd9 .image-shape{background-color:white;text-align:center;}#mmd9 .icon-shape p,#mmd9 .image-shape p{background-color:white;padding:2px;}#mmd9 .icon-shape .label rect,#mmd9 .image-shape .label rect{opacity:0.5;background-color:white;fill:white;}#mmd9 .label-icon{display:inline-block;height:1em;overflow:visible;vertical-align:-0.125em;}#mmd9 .node .label-icon path{fill:currentColor;stroke:revert;stroke-width:revert;}#mmd9 .node .neo-node{stroke:#999;}#mmd9 [data-look="neo"].node rect,#mmd9 [data-look="neo"].cluster rect,#mmd9 [data-look="neo"].node polygon{stroke:url(#mmd9-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#mmd9 [data-look="neo"].swimlane.cluster rect{filter:none;}#mmd9 [data-look="neo"].node path{stroke:url(#mmd9-gradient);stroke-width:1px;}#mmd9 [data-look="neo"].node .outer-path{filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#mmd9 [data-look="neo"].node .neo-line path{stroke:#999;filter:none;}#mmd9 [data-look="neo"].node circle{stroke:url(#mmd9-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#mmd9 [data-look="neo"].node circle .state-start{fill:#000000;}#mmd9 [data-look="neo"].icon-shape .icon{fill:url(#mmd9-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#mmd9 [data-look="neo"].icon-shape .icon-neo path{stroke:url(#mmd9-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#mmd9 :root{--mermaid-font-family:Helvetica,Arial,sans-serif;}</style><g><marker id="mmd9_flowchart-v2-pointEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="mmd9_flowchart-v2-pointStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="4.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 5 L 10 10 L 10 0 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="mmd9_flowchart-v2-pointEnd-margin" class="marker flowchart-v2" viewBox="0 0 11.5 14" refX="11.5" refY="7" markerUnits="userSpaceOnUse" markerWidth="10.5" markerHeight="14" orient="auto"><path d="M 0 0 L 11.5 7 L 0 14 z" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"></path></marker><marker id="mmd9_flowchart-v2-pointStart-margin" class="marker flowchart-v2" viewBox="0 0 11.5 14" refX="1" refY="7" markerUnits="userSpaceOnUse" markerWidth="11.5" markerHeight="14" orient="auto"><polygon points="0,7 11.5,14 11.5,0" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"></polygon></marker><marker id="mmd9_flowchart-v2-circleEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="11" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="mmd9_flowchart-v2-circleStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="-1" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="mmd9_flowchart-v2-circleEnd-margin" class="marker flowchart-v2" viewBox="0 0 10 10" refY="5" refX="12.25" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"></circle></marker><marker id="mmd9_flowchart-v2-circleStart-margin" class="marker flowchart-v2" viewBox="0 0 10 10" refX="-2" refY="5" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"></circle></marker><marker id="mmd9_flowchart-v2-crossEnd" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="12" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><marker id="mmd9_flowchart-v2-crossStart" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="-1" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><marker id="mmd9_flowchart-v2-crossEnd-margin" class="marker cross flowchart-v2" viewBox="0 0 15 15" refX="17.7" refY="7.5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto"><path d="M 1,1 L 14,14 M 1,14 L 14,1" class="arrowMarkerPath" style="stroke-width: 2.5;"></path></marker><marker id="mmd9_flowchart-v2-crossStart-margin" class="marker cross flowchart-v2" viewBox="0 0 15 15" refX="-3.5" refY="7.5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto"><path d="M 1,1 L 14,14 M 1,14 L 14,1" class="arrowMarkerPath" style="stroke-width: 2.5; stroke-dasharray: 1, 0;"></path></marker><g class="root"><g class="clusters"></g><g class="edgePaths"><path d="M227.219,47L231.385,47C235.552,47,243.885,47,251.552,47C259.219,47,266.219,47,269.719,47L273.219,47" id="mmd9-L_A_B_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_A_B_0" data-points="W3sieCI6MjI3LjIxODc1LCJ5Ijo0N30seyJ4IjoyNTIuMjE4NzUsInkiOjQ3fSx7IngiOjI3Ny4yMTg3NSwieSI6NDd9XQ==" data-look="classic" marker-end="url(#mmd9_flowchart-v2-pointEnd)"></path><path d="M537.219,47L541.385,47C545.552,47,553.885,47,561.552,47C569.219,47,576.219,47,579.719,47L583.219,47" id="mmd9-L_B_C_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_B_C_0" data-points="W3sieCI6NTM3LjIxODc1LCJ5Ijo0N30seyJ4Ijo1NjIuMjE4NzUsInkiOjQ3fSx7IngiOjU4Ny4yMTg3NSwieSI6NDd9XQ==" data-look="classic" marker-end="url(#mmd9_flowchart-v2-pointEnd)"></path><path d="M847.219,47L851.385,47C855.552,47,863.885,47,871.552,47C879.219,47,886.219,47,889.719,47L893.219,47" id="mmd9-L_C_D_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_C_D_0" data-points="W3sieCI6ODQ3LjIxODc1LCJ5Ijo0N30seyJ4Ijo4NzIuMjE4NzUsInkiOjQ3fSx7IngiOjg5Ny4yMTg3NSwieSI6NDd9XQ==" data-look="classic" marker-end="url(#mmd9_flowchart-v2-pointEnd)"></path><path d="M1139.813,47L1143.979,47C1148.146,47,1156.479,47,1164.146,47C1171.813,47,1178.813,47,1182.313,47L1185.813,47" id="mmd9-L_D_E_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_D_E_0" data-points="W3sieCI6MTEzOS44MTI1LCJ5Ijo0N30seyJ4IjoxMTY0LjgxMjUsInkiOjQ3fSx7IngiOjExODkuODEyNSwieSI6NDd9XQ==" data-look="classic" marker-end="url(#mmd9_flowchart-v2-pointEnd)"></path><path d="M1437.906,47L1442.073,47C1446.24,47,1454.573,47,1462.24,47C1469.906,47,1476.906,47,1480.406,47L1483.906,47" id="mmd9-L_E_F_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_E_F_0" data-points="W3sieCI6MTQzNy45MDYyNSwieSI6NDd9LHsieCI6MTQ2Mi45MDYyNSwieSI6NDd9LHsieCI6MTQ4Ny45MDYyNSwieSI6NDd9XQ==" data-look="classic" marker-end="url(#mmd9_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" data-id="L_A_B_0" transform="translate(0, 0)"><text y="-10.1" text-anchor="middle"><tspan class="text-outer-tspan row" x="0" y="-0.1em" dy="1.1em" text-anchor="middle"></tspan></text></g></g><g><rect class="background" style="stroke: none"></rect></g><g class="edgeLabel"><g class="label" data-id="L_B_C_0" transform="translate(0, 0)"><text y="-10.1" text-anchor="middle"><tspan class="text-outer-tspan row" x="0" y="-0.1em" dy="1.1em" text-anchor="middle"></tspan></text></g></g><g><rect class="background" style="stroke: none"></rect></g><g class="edgeLabel"><g class="label" data-id="L_C_D_0" transform="translate(0, 0)"><text y="-10.1" text-anchor="middle"><tspan class="text-outer-tspan row" x="0" y="-0.1em" dy="1.1em" text-anchor="middle"></tspan></text></g></g><g><rect class="background" style="stroke: none"></rect></g><g class="edgeLabel"><g class="label" data-id="L_D_E_0" transform="translate(0, 0)"><text y="-10.1" text-anchor="middle"><tspan class="text-outer-tspan row" x="0" y="-0.1em" dy="1.1em" text-anchor="middle"></tspan></text></g></g><g><rect class="background" style="stroke: none"></rect></g><g class="edgeLabel"><g class="label" data-id="L_E_F_0" transform="translate(0, 0)"><text y="-10.1" text-anchor="middle"><tspan class="text-outer-tspan row" x="0" y="-0.1em" dy="1.1em" text-anchor="middle"></tspan></text></g></g><g><rect class="background" style="stroke: none"></rect></g></g><g class="nodes"><g class="node default" id="mmd9-flowchart-A-0" data-look="classic" transform="translate(117.609375, 47)"><rect class="basic label-container" style="" x="-109.609375" y="-27" width="219.21875" height="54"></rect><g class="label" style="" transform="translate(-79.609375, -12)"><rect></rect><foreignObject width="159.21875" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel"><p>pretrained base model</p></span></div></foreignObject></g></g><g class="node default" id="mmd9-flowchart-B-1" data-look="classic" transform="translate(407.21875, 47)"><rect class="basic label-container" style="" x="-130" y="-39" width="260" height="78"></rect><g class="label" style="" transform="translate(-100, -24)"><rect></rect><foreignObject width="200" height="48"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;"><span class="nodeLabel"><p>SFT: instruction and chat examples</p></span></div></foreignObject></g></g><g class="node default" id="mmd9-flowchart-C-3" data-look="classic" transform="translate(717.21875, 47)"><rect class="basic label-container" style="" x="-130" y="-39" width="260" height="78"></rect><g class="label" style="" transform="translate(-100, -24)"><rect></rect><foreignObject width="200" height="48"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;"><span class="nodeLabel"><p>preference tuning: RLHF or DPO</p></span></div></foreignObject></g></g><g class="node default" id="mmd9-flowchart-D-5" data-look="classic" transform="translate(1018.515625, 47)"><rect class="basic label-container" style="" x="-121.296875" y="-27" width="242.59375" height="54"></rect><g class="label" style="" transform="translate(-91.296875, -12)"><rect></rect><foreignObject width="182.59375" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel"><p>RL with verifiable rewards</p></span></div></foreignObject></g></g><g class="node default" id="mmd9-flowchart-E-7" data-look="classic" transform="translate(1313.859375, 47)"><rect class="basic label-container" style="" x="-124.046875" y="-27" width="248.09375" height="54"></rect><g class="label" style="" transform="translate(-94.046875, -12)"><rect></rect><foreignObject width="188.09375" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel"><p>safety evals + red-teaming</p></span></div></foreignObject></g></g><g class="node default" id="mmd9-flowchart-F-9" data-look="classic" transform="translate(1599.734375, 47)"><rect class="basic label-container" style="" x="-111.828125" y="-27" width="223.65625" height="54"></rect><g class="label" style="" transform="translate(-81.828125, -12)"><rect></rect><foreignObject width="163.65625" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel"><p>release: weights or API</p></span></div></foreignObject></g></g></g></g></g><defs><filter id="mmd9-drop-shadow" height="130%" width="130%"><feDropShadow dx="4" dy="4" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"></feDropShadow></filter></defs><defs><filter id="mmd9-drop-shadow-small" height="150%" width="150%"><feDropShadow dx="2" dy="2" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"></feDropShadow></filter></defs><linearGradient id="mmd9-gradient" gradientUnits="objectBoundingBox" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="hsl(0, 0%, 83.3333333333%)" stop-opacity="1"></stop><stop offset="100%" stop-color="hsl(0, 0%, 88.9215686275%)" stop-opacity="1"></stop></linearGradient></svg></div></div>
-<p><strong>Supervised fine-tuning (SFT)</strong>, also called <strong>instruction tuning</strong>, continues training on curated conversations: a prompt, then the ideal response, formatted with the model's chat template. Usually the loss counts only the <strong>assistant's tokens</strong> (TRL's <code>assistant_only_loss</code> and <code>completion_only_loss</code> settings), so the model learns to <em>answer</em>, not to imitate users.</p>
+<p><strong>Supervised fine-tuning (SFT)</strong>, also called <strong>instruction tuning</strong>, continues training on curated conversations: a prompt, then the ideal response, formatted with the model's chat template. Usually the loss counts only the <strong>assistant's tokens</strong>, so the model learns to <em>answer</em>, not to imitate users. In TRL, <code>completion_only_loss=True</code> (automatic for <code>prompt</code>/<code>completion</code> datasets like Section 23's <code>chat.jsonl</code>) works with any chat template; for multi-turn <code>messages</code> datasets, <code>assistant_only_loss=True</code> achieves the same masking but requires the tokenizer's Jinja chat template to contain <code>{% generation %}...{% endgeneration %}</code> tags (otherwise TRL raises an error).</p>
 <p>What makes SFT data good:</p>
 <ul>
 <li><strong>Quality over quantity.</strong> Research (for example the "LIMA" paper, 2023) suggested a carefully chosen thousand examples can go a long way, because SFT mostly teaches <em>format and behavior</em> the base model can already almost do.</li>
@@ -2341,15 +2333,24 @@ print(tok.apply_chat_template(msgs, tokenize=False))
 <p>Adapters are small (megabytes), so you can keep one base model and many adapters for different tasks, swap them at runtime, or <strong>merge</strong> one into the weights for deployment, as in Section 23.</p>
 <h4 id="qlora">QLoRA</h4>
 <p><strong>QLoRA</strong> (2023) loads the frozen base model in <strong>4-bit</strong> (a format called NF4, via the <code>bitsandbytes</code> library), trains LoRA adapters in 16-bit on top, and uses tricks like paged optimizers to survive memory spikes. That's how people fine-tune 7–8B models on a single consumer GPU and much larger models on one data-center GPU. In code it's a quantization config on the load:</p>
-<pre><code class="language-python">import torch
+<pre><code class="language-python"># First: uv pip install bitsandbytes
+import torch
 from transformers import AutoModelForCausalLM, BitsAndBytesConfig
 
-bnb = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
-                         bnb_4bit_compute_dtype=torch.bfloat16)
+compute_dtype = (torch.bfloat16
+                 if torch.cuda.is_bf16_supported(including_emulation=False)
+                 else torch.float16)
+bnb = BitsAndBytesConfig(
+    load_in_4bit=True,
+    bnb_4bit_quant_type="nf4",
+    bnb_4bit_use_double_quant=True,      # quantizes the quantization scales too
+    bnb_4bit_compute_dtype=compute_dtype,
+)
 model = AutoModelForCausalLM.from_pretrained("&lt;model-id&gt;", quantization_config=bnb,
                                              device_map="auto")
 # then pass this model and a LoraConfig to SFTTrainer exactly as in Section 23
 </code></pre>
+<p>Do <strong>not</strong> call <code>merge_and_unload()</code> directly on the 4-bit quantized model (merging into 4-bit weights introduces rounding error and can't be saved as a standard checkpoint). Instead, save the adapter, then reload the unquantized 16-bit base model to merge (which is what Section 23's <code>merge.py</code> does with <code>dtype="auto"</code>), and re-quantize for serving if needed.</p>
 <p>QLoRA through <code>bitsandbytes</code> is best supported on NVIDIA GPUs; on Apple Silicon, plain LoRA on a smaller model (or MLX) is the practical route. Tools like <strong>Unsloth</strong> and <strong>Axolotl</strong> wrap these recipes with speed and memory optimizations if you want to go further.</p>
 <h4 id="when-to-fine-tune-at-all">When to Fine-Tune at All</h4>
 <p>Fine-tuning teaches <strong>behavior and style</strong>: formats, tone, a narrow skill, domain jargon. It's a poor way to add <strong>facts</strong> that change, because the model memorizes them unreliably and can't cite them. For "answer questions from our documents," start with <strong>retrieval-augmented generation (RAG)</strong>: search your documents and put the relevant passages in the prompt. Many real systems use both.</p>
@@ -2406,9 +2407,9 @@ model = AutoModelForCausalLM.from_pretrained("&lt;model-id&gt;", quantization_co
 <td style="text-align: left;"><strong>PagedAttention</strong> for KV memory, continuous batching; <code>vllm serve &lt;model&gt;</code></td>
 </tr>
 <tr>
-<td style="text-align: left;"><strong>SGLang, TensorRT-LLM, Hugging Face TGI</strong></td>
+<td style="text-align: left;"><strong>SGLang, TensorRT-LLM</strong></td>
 <td style="text-align: left;">Production GPU serving</td>
-<td style="text-align: left;">Alternatives with different strengths</td>
+<td style="text-align: left;">Actively maintained alternatives with different strengths <em>(Hugging Face's older TGI was archived in early 2026 in favor of vLLM and SGLang)</em></td>
 </tr>
 </tbody>
 </table>
@@ -2447,6 +2448,7 @@ model = AutoModelForCausalLM.from_pretrained("&lt;model-id&gt;", quantization_co
 <li><strong>Red-teaming:</strong> people (and automated tools) actively try to make the model misbehave before release, across risk areas, with the findings feeding back into training and filters.</li>
 <li><strong>Evaluations for dangerous capabilities</strong>, scaled to how capable the model is. Frontier labs publish frameworks for this; for a small fine-tune, a focused misuse test set for your domain is the proportionate version.</li>
 <li><strong>System-level safeguards:</strong> input and output classifiers, rate limits, monitoring and human review where stakes are high. Safety isn't only in the weights.</li>
+<li><strong>Model-artifact and supply-chain safety:</strong> PyTorch <code>.pt</code>/<code>.bin</code> checkpoints use Python <code>pickle</code>, which can execute arbitrary code on load if <code>weights_only=False</code>. Always pass <code>weights_only=True</code> to <code>torch.load</code>, prefer <strong>Safetensors</strong> (<code>.safetensors</code>, a safe tensor-only weight format) when downloading or sharing weights, and treat <code>trust_remote_code=True</code> on Hub models as running untrusted code—inspect the repository's Python files before enabling it.</li>
 </ul>
 <h4 id="model-cards-and-licenses">Model Cards and Licenses</h4>
 <p>A <strong>model card</strong> (a README for a model, a convention dating back to a 2018 research paper) should say what the model is for, what it isn't for, the training data and its licenses, evaluation results, known limitations and risks, and contact information. Hugging Face model pages <em>are</em> model cards; fill them in properly.</p>
@@ -2593,8 +2595,8 @@ model = AutoModelForCausalLM.from_pretrained("&lt;model-id&gt;", quantization_co
 </tr>
 <tr>
 <td style="text-align: left;">Save / load</td>
-<td style="text-align: left;"><code>torch.save(sd, "ckpt.pt")</code> / <code>model.load_state_dict(torch.load(...))</code></td>
-<td style="text-align: left;">Section 20</td>
+<td style="text-align: left;"><code>torch.save(sd, "ckpt.pt")</code> / <code>model.load_state_dict(torch.load(..., weights_only=True))</code></td>
+<td style="text-align: left;">Section 20; prefer <code>.safetensors</code> when sharing</td>
 </tr>
 <tr>
 <td style="text-align: left;">Compile for speed</td>
@@ -2967,6 +2969,7 @@ model = AutoModelForCausalLM.from_pretrained("&lt;model-id&gt;", quantization_co
 </ul>
 <h3 id="s">S</h3>
 <ul>
+<li><strong>Safetensors:</strong> Hugging Face's fast, zero-code-execution file format for storing model weights safely (unlike Python <code>pickle</code> checkpoints).</li>
 <li><strong>Sampling:</strong> Choosing the next token at random according to the model's probabilities.</li>
 <li><strong>Scaled Dot-Product Attention:</strong> Attention with scores divided by the square root of the head dimension.</li>
 <li><strong>Scaling Laws:</strong> Predictable power-law relationships between loss and model size, data and compute.</li>

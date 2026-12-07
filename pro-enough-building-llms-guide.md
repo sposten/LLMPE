@@ -120,7 +120,7 @@ source .venv/bin/activate      # Windows: .venv\Scripts\activate
 uv pip install torch numpy tokenizers
 ```
 
-On Linux with an NVIDIA GPU, the default `torch` wheel from PyPI includes CUDA support. If you need a specific CUDA version, the selector at **pytorch.org/get-started** gives you the exact install line. On a Mac, the default wheel includes Metal (`mps`) support.
+On Linux with an NVIDIA GPU, the default `torch` wheel from PyPI includes CUDA support. On **Windows with an NVIDIA GPU**, PyPI's default `torch` wheel is **CPU-only**—use the selector at **pytorch.org/get-started** to get the CUDA wheel index URL (for example, `uv pip install torch --index-url https://download.pytorch.org/whl/cu126`, then `uv pip install numpy tokenizers`), and do the same on Linux if you need a specific CUDA version. On a Mac, the default wheel includes Metal (`mps`) support.
 
 *(Prefer plain `pip`? `python3 -m venv .venv && source .venv/bin/activate && pip install torch numpy tokenizers` does the same thing, just slower.)*
 

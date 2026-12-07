@@ -2208,7 +2208,7 @@ For long contexts and many simultaneous users, the KV cache can outgrow the weig
 | **Ollama** | Easiest local setup | Wraps llama.cpp; `ollama run <model>`; local REST API |
 | **LM Studio** | Desktop GUI | Browse, download and chat with GGUF/MLX models |
 | **vLLM** | High-throughput GPU serving | **PagedAttention** for KV memory, continuous batching; `vllm serve <model>` |
-| **SGLang, TensorRT-LLM, Hugging Face TGI** | Production GPU serving | Alternatives with different strengths |
+| **SGLang, TensorRT-LLM** | Production GPU serving | Actively maintained alternatives with different strengths *(Hugging Face's older TGI was archived in early 2026 in favor of vLLM and SGLang)* |
 
 The two big ideas behind vLLM-style servers: **continuous batching** (new requests join the running batch as soon as others finish, instead of waiting for the whole batch) and **paged KV memory** (allocating cache in small blocks like an operating system's virtual memory, so little is wasted). Other speedups you'll see: **speculative decoding** (a small draft model guesses several tokens and the big model verifies them in one pass) and **prefix caching** (reusing the KV cache for a shared system prompt).
 

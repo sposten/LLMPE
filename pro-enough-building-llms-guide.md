@@ -1444,19 +1444,22 @@ for it in range(max_iters + 1):
     if it == max_iters:
         break
 
+    loss_accum = torch.zeros((), device=device)
     for _ in range(grad_accum):
         x, y = get_batch("train")
         with ctx:
             _, loss = model(x, y)
-        (loss / grad_accum).backward()
-    if not torch.isfinite(loss):
-        raise SystemExit(f"loss became {loss.item()} at step {it}: see Section 39")
+        loss_scaled = loss / grad_accum
+        loss_accum += loss_scaled.detach()          # full effective-batch loss, no graph kept
+        loss_scaled.backward()
     grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
     opt.step()
     opt.zero_grad(set_to_none=True)
 
     if it % 50 == 0:
-        print(f"  step {it:5d} loss {loss.item():.3f} grad_norm {grad_norm.item():.2f}")
+        if not torch.isfinite(loss_accum):
+            raise SystemExit(f"loss became {loss_accum.item()} at step {it}: see Section 39")
+        print(f"  step {it:5d} loss {loss_accum.item():.3f} grad_norm {grad_norm.item():.2f}")
 
 print(f"done. best val loss {best_val:.3f} "
       f"(perplexity {math.exp(best_val):.1f}), saved to ckpt.pt")

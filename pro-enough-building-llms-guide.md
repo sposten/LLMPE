@@ -1715,7 +1715,7 @@ A few settings worth understanding:
 from peft import AutoPeftModelForCausalLM
 from transformers import AutoTokenizer
 
-model = AutoPeftModelForCausalLM.from_pretrained("smol-lora/final")
+model = AutoPeftModelForCausalLM.from_pretrained("smol-lora/final", dtype="auto")
 merged = model.merge_and_unload()
 merged.save_pretrained("smol-merged")
 AutoTokenizer.from_pretrained("smol-lora/final").save_pretrained("smol-merged")
@@ -2148,15 +2148,25 @@ Adapters are small (megabytes), so you can keep one base model and many adapters
 **QLoRA** (2023) loads the frozen base model in **4-bit** (a format called NF4, via the `bitsandbytes` library), trains LoRA adapters in 16-bit on top, and uses tricks like paged optimizers to survive memory spikes. That's how people fine-tune 7–8B models on a single consumer GPU and much larger models on one data-center GPU. In code it's a quantization config on the load:
 
 ```python
+# First: uv pip install bitsandbytes
 import torch
 from transformers import AutoModelForCausalLM, BitsAndBytesConfig
 
-bnb = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
-                         bnb_4bit_compute_dtype=torch.bfloat16)
+compute_dtype = (torch.bfloat16
+                 if torch.cuda.is_bf16_supported(including_emulation=False)
+                 else torch.float16)
+bnb = BitsAndBytesConfig(
+    load_in_4bit=True,
+    bnb_4bit_quant_type="nf4",
+    bnb_4bit_use_double_quant=True,      # quantizes the quantization scales too
+    bnb_4bit_compute_dtype=compute_dtype,
+)
 model = AutoModelForCausalLM.from_pretrained("<model-id>", quantization_config=bnb,
                                              device_map="auto")
 # then pass this model and a LoraConfig to SFTTrainer exactly as in Section 23
 ```
+
+Do **not** call `merge_and_unload()` directly on the 4-bit quantized model (merging into 4-bit weights introduces rounding error and can't be saved as a standard checkpoint). Instead, save the adapter, then reload the unquantized 16-bit base model to merge (which is what Section 23's `merge.py` does with `dtype="auto"`), and re-quantize for serving if needed.
 
 QLoRA through `bitsandbytes` is best supported on NVIDIA GPUs; on Apple Silicon, plain LoRA on a smaller model (or MLX) is the practical route. Tools like **Unsloth** and **Axolotl** wrap these recipes with speed and memory optimizations if you want to go further.
 

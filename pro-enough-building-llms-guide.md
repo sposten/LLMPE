@@ -1562,14 +1562,14 @@ At every step the model hands you a probability distribution. How you pick from 
 
 Why does the tail matter? A 4,096-way distribution has thousands of tokens with tiny probabilities. Each is individually unlikely, but together they add up, and over 300 steps you'll almost certainly sample a few of them. Top-k and top-p trim that tail. Production chat APIs expose the same knobs; now you know what they do. (Pass `--top_p 1.0` to switch nucleus filtering off.)
 
-> **Try It Yourself (5 mins):** Same prompt, same seed, four settings:
+> **Try It Yourself (5 mins):** Use the same prompt and seed. Start with greedy decoding as a baseline, then compare three temperatures with nucleus filtering disabled.
 > ```bash
-> python sample.py --seed 1 --temperature 0 --tokens 100
-> python sample.py --seed 1 --temperature 0.5 --tokens 100
+> python sample.py --seed 1 --temperature 0 --top_p 1.0 --tokens 100
+> python sample.py --seed 1 --temperature 0.5 --top_p 1.0 --tokens 100
 > python sample.py --seed 1 --temperature 1.0 --top_p 1.0 --tokens 100
 > python sample.py --seed 1 --temperature 1.6 --top_p 1.0 --tokens 100
 > ```
-> Watch greedy decoding fall into a loop and high temperature dissolve into nonsense.
+> Compare repetition and coherence across the four samples. Greedy decoding ignores `top_p`. To isolate the effect of nucleus sampling, repeat the temperature 1.0 run with `--top_p 0.9`. What changed?
 
 ---
 

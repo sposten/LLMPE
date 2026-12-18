@@ -1823,13 +1823,13 @@ print(tok.decode(out[0].tolist()))
 </table>
 <p>Why does the tail matter? A 4,096-way distribution has thousands of tokens with tiny probabilities. Each is individually unlikely, but together they add up, and over 300 steps you'll almost certainly sample a few of them. Top-k and top-p trim that tail. Production chat APIs expose the same knobs; now you know what they do. (Pass <code>--top_p 1.0</code> to switch nucleus filtering off.)</p>
 <div class="callout try">
-<p><strong>Try It Yourself (5 mins):</strong> Same prompt, same seed, four settings:</p>
-<pre><code class="language-bash">python sample.py --seed 1 --temperature 0 --tokens 100
-python sample.py --seed 1 --temperature 0.5 --tokens 100
+<p><strong>Try It Yourself (5 mins):</strong> Use the same prompt and seed. Start with greedy decoding as a baseline, then compare three temperatures with nucleus filtering disabled.</p>
+<pre><code class="language-bash">python sample.py --seed 1 --temperature 0 --top_p 1.0 --tokens 100
+python sample.py --seed 1 --temperature 0.5 --top_p 1.0 --tokens 100
 python sample.py --seed 1 --temperature 1.0 --top_p 1.0 --tokens 100
 python sample.py --seed 1 --temperature 1.6 --top_p 1.0 --tokens 100
 </code></pre>
-<p>Watch greedy decoding fall into a loop and high temperature dissolve into nonsense.</p>
+<p>Compare repetition and coherence across the four samples. Greedy decoding ignores <code>top_p</code>. To isolate the effect of nucleus sampling, repeat the temperature 1.0 run with <code>--top_p 0.9</code>. What changed?</p>
 </div>
 <hr>
 <h3 id="22-step-5-read-your-results-and-run-experiments">22. Step 5: Read Your Results and Run Experiments</h3>
@@ -3071,7 +3071,7 @@ model = AutoModelForCausalLM.from_pretrained("&lt;model-id&gt;", quantization_co
 <h3 id="one-final-rule-of-being-pro-enough">One Final Rule of Being "Pro Enough"</h3>
 <p>Start small, measure everything, change one thing at a time, and read the outputs, not just the numbers. That's how a 12M-parameter Shakespeare bot and a frontier model are both built.</p>
 <div class="footer-box">
-<p class="license-note">© 2026 Sam Posten, ProEnough LLC. Part of the <strong>Pro Enough</strong> series for young engineers (<a href="https://proenough.com">proenough.com</a>). Licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>: share and adapt it with credit, under the same license.</p>
+<p class="license-note">© 2026 Sam Posten, ProEnough LLC. Part of the <strong>Pro Enough</strong> series of free, practical guides (<a href="https://proenough.com">proenough.com</a>). Licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>: share and adapt it with credit, under the same license.</p>
 </div>
 </main>
 
